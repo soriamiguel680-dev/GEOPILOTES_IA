@@ -125,6 +125,60 @@ def grafica_3d(out,exag=45):
     return fig
 
 
+
+def agregar_animacion_3d(fig, modelo_completo, exag, girar=False):
+    """Frames Plotly 0-100% de carga: animación didáctica, sin análisis dinámico."""
+    xy = modelo_completo['coords']
+    u, w = modelo_completo['u'], modelo_completo['w']
+    qs, utilizaciones = modelo_completo['q'], modelo_completo['utilizaciones']
+    xx = np.linspace(0, ANCHO, 22)
+    yy = np.linspace(0, LARGO, 36)
+    X, Y = np.meshgrid(xx, yy)
+    W = u[0] + u[1] * (X - ANCHO/2) + u[2] * (Y - LARGO/2)
+    instantes = list(range(0, 101, 5))
+    frames = []
+    for porcentaje in instantes:
+        factor = porcentaje / 100.0
+        datos = [go.Surface(z=-exag*factor*W/1000, surfacecolor=factor*W, customdata=factor*W)]
+        for i, (x, y) in enumerate(xy):
+            datos.append(go.Scatter3d(
+                z=[-exag*factor*w[i]/1000, -L_PILOTE],
+                hovertext=f'{modelo_completo["ids"][i]} · carga aplicada {factor*qs[i]:.2f} tnf',
+            ))
+        datos.append(go.Scatter3d(
+            z=-exag*factor*w/1000,
+            marker=dict(color=factor*utilizaciones),
+            customdata=np.column_stack((factor*qs, factor*w)),
+        ))
+        config = {}
+        if girar:
+            # La cámara rota; la estructura no se gira ni se desplaza lateralmente.
+            angulo = np.arctan2(-1.25, 1.65) + factor * 2*np.pi
+            config['scene'] = dict(camera=dict(eye=dict(
+                x=float(2.05*np.cos(angulo)),
+                y=float(2.05*np.sin(angulo)), z=0.9)))
+        frames.append(go.Frame(name=str(porcentaje), data=datos,
+                               traces=list(range(len(xy)+2)), layout=config))
+    fig.frames = frames
+    fig.update_layout(
+        updatemenus=[dict(type='buttons', direction='left', x=0.01, y=1.10,
+            showactive=False, buttons=[
+                dict(label='▶ Reproducir', method='animate',
+                     args=[None,dict(frame=dict(duration=230,redraw=True),
+                                     transition=dict(duration=0),fromcurrent=False,mode='immediate')]),
+                dict(label='⏸ Pausar', method='animate',
+                     args=[[None],dict(mode='immediate',frame=dict(duration=0,redraw=False),
+                                       transition=dict(duration=0))])])],
+        sliders=[dict(active=0, x=.12, y=-.04, len=.76,
+            currentvalue=dict(prefix='Carga aplicada: ', suffix=' %', visible=True),
+            steps=[dict(label=str(porcentaje),method='animate',
+                args=[[str(porcentaje)],dict(mode='immediate',
+                     frame=dict(duration=0,redraw=True),transition=dict(duration=0))])
+                     for porcentaje in instantes])],
+        height=770, legend=dict(orientation='h',y=-.16,x=0),
+    )
+    return fig
+
 def fsl_fig():
     fig=go.Figure()
     ok=np.isfinite(SPT_FSL)
@@ -152,19 +206,27 @@ with tabs[0]:
     a,b=st.columns([3,1])
     with b:
         ampl=st.slider('Exageración de desplazamiento (solo dibujo)',10,80,45,5)
-        etapa=st.slider('Carga aplicada en la visualización (%)',0,100,100,10,help='Progresión pedagógica de carga, no simula tiempo real')
+        animar=st.toggle('Animación automática (botón ▶)',value=True,
+                         help='Reproduce la aplicación progresiva de carga. No es una simulación dinámica real.')
+        girar=st.checkbox('Rotar la cámara durante la animación',value=False,disabled=not animar)
+        etapa=100 if animar else st.slider('Carga aplicada en la visualización (%)',0,100,100,10,
+            help='Progresión pedagógica de carga, no simula tiempo real')
         st.metric('Asentamiento medio',f"{o['w_media']:.2f} mm")
         st.metric('Diferencia máxima en la platea',f"{o['w_diff']:.2f} mm")
         st.metric('Distorsión entre pilotes vecinos',f"1/{(1/o['distorsion_max']):,.0f}" if o['distorsion_max']>0 else '0 (simétrica)')
         st.markdown('**Interpretación:** la superficie superior muestra el descenso y la inclinación de una **placa rígida**. Las columnas verticales son los diez pilotes, de 16 m; las líneas discontinuas señalan límites de estrato y nivel freático.')
     with a:
         o_vista=dict(o)
-        o_vista['q']=o['q']*etapa/100
-        o_vista['w']=o['w']*etapa/100
-        o_vista['u']=o['u']*etapa/100
-        o_vista['utilizaciones']=o['utilizaciones']*etapa/100
-        st.plotly_chart(grafica_3d(o_vista,ampl),use_container_width=True,config={'displaylogo':False})
-    st.caption('La barra «carga aplicada» permite visualizar 0–100 % del descenso de forma pedagógica; no representa tiempo. Escala del asiento visualmente exagerada; no se modela flexión ni deformación longitudinal distribuida de pilotes.')
+        porcentaje_inicial=0 if animar else etapa
+        o_vista['q']=o['q']*porcentaje_inicial/100
+        o_vista['w']=o['w']*porcentaje_inicial/100
+        o_vista['u']=o['u']*porcentaje_inicial/100
+        o_vista['utilizaciones']=o['utilizaciones']*porcentaje_inicial/100
+        figura=grafica_3d(o_vista,ampl)
+        if animar:
+            figura=agregar_animacion_3d(figura,o,ampl,girar)
+        st.plotly_chart(figura,use_container_width=True,config={'displaylogo':False})
+    st.caption('Para **girar**: mantén clic izquierdo sobre el gráfico 3D y arrastra; **acercar**: usa la rueda del mouse. Para **animar la carga**, activa «Animación automática» y pulsa ▶ Reproducir sobre el gráfico. Es una animación pedagógica de la carga 0–100 %, NO un sismo real. Los asentamientos están visualmente exagerados.')
 
 with tabs[1]:
     c1,c2=st.columns([1.2,1])
@@ -243,19 +305,25 @@ with tabs[4]:
         import joblib
         @st.cache_resource(show_spinner=False)
         def load_ia():return joblib.load(path)
-        ia=load_ia()
-        feat=np.array([[float(dis),diam,carga_piso,float(adicional),ex,ey,cp,float(perdida),rebland]])
-        yp=ia['modelo'].predict(feat)[0]
-        r1,r2=st.columns(2)
-        with r1:
-            st.metric('IA: asentamiento máximo',f'{yp[0]:.2f} mm',delta=f'{yp[0]-o["w_max"]:+.2f} mm vs cálculo',delta_color='off')
-            st.metric('Modelo físico',f'{o["w_max"]:.2f} mm')
-        with r2:
-            st.metric('IA: mayor utilización',f'{yp[1]*100:.1f}%',delta=f'{(yp[1]-o["max_util"])*100:+.1f} puntos vs cálculo',delta_color='off')
-            st.metric('Modelo físico',f'{o["max_util"]*100:.1f}%')
-        m=ia['metricas']
-        st.dataframe(pd.DataFrame(m),hide_index=True,use_container_width=True)
-        st.caption(f'Muestra sintética: {ia["n_total"]:,} escenarios. Entrenamiento/prueba aleatoria sobre salidas simuladas. Un buen R² significa imitar al modelo de cálculo, **no** exactitud frente al comportamiento real.')
+        try:
+            ia=load_ia()
+            feat=np.array([[float(dis),diam,carga_piso,float(adicional),ex,ey,cp,float(perdida),rebland]])
+            yp=ia['modelo'].predict(feat)[0]
+        except Exception as exc:
+            st.warning('No se puede cargar el modelo IA en este entorno. El análisis físico, el reparto de cargas y la animación 3D siguen funcionando. Verifica que Render instale scikit-learn==1.8.0 con el archivo requirements_navegador.txt.')
+            st.caption(f'Detalle técnico: {type(exc).__name__}: {str(exc)[:160]}')
+            ia=None
+        if ia is not None:
+            r1,r2=st.columns(2)
+            with r1:
+                st.metric('IA: asentamiento máximo',f'{yp[0]:.2f} mm',delta=f'{yp[0]-o["w_max"]:+.2f} mm vs cálculo',delta_color='off')
+                st.metric('Modelo físico',f'{o["w_max"]:.2f} mm')
+            with r2:
+                st.metric('IA: mayor utilización',f'{yp[1]*100:.1f}%',delta=f'{(yp[1]-o["max_util"])*100:+.1f} puntos vs cálculo',delta_color='off')
+                st.metric('Modelo físico',f'{o["max_util"]*100:.1f}%')
+            m=ia['metricas']
+            st.dataframe(pd.DataFrame(m),hide_index=True,use_container_width=True)
+            st.caption(f'Muestra sintética: {ia["n_total"]:,} escenarios. Entrenamiento/prueba aleatoria sobre salidas simuladas. Un buen R² significa imitar al modelo de cálculo, **no** exactitud frente al comportamiento real.')
     else:st.error('No se encuentra el modelo IA. Verifica que hayas extraído todas las carpetas del ZIP.')
     st.markdown('**Cadena de trabajo**: datos del informe → modelo mecánico del grupo → variación de entradas → escenarios sintéticos → entrenamiento → contraste IA / modelo mecánico.')
 
