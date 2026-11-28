@@ -1,0 +1,10 @@
+{
+  "documento_origen": "Informe_Final_Cimentaciones_Pilotes_Excavados.VF.docx",
+  "capitulo4": "SPT, perfil estratigrafico, nivel freático a 2 m",
+  "capitulo5": "FSL mínimo 0.609; 9 muestras susceptibles; intervalos conservadores de perdida 2-7 y 10-14 m",
+  "capitulo6": "Capacidad métodos Meyerhof, Aoki y Velloso, Decourt y Quaresma; FS=3; Aoki reducido Qu=363.43 tnf",
+  "capitulo7": "Platea 6x16.7x0.6 m, 2x5 pilotes Ø0.5 L16 m, Pserv845.69, eta0.883, Qadm reducido1069.2",
+  "tabla25": "asentamiento grupo Vesic para Cp0.135: 44.81 mm (sensibilidad, NO verificación final)",
+  "modo_simulacion": "matriz de flexibilidad suelo-pilotes y platea rigida, con datos de rigidez supuestos; no FEM",
+  "datos_IA": "escenarios sinteticos del modelo, no resultados medidos ni de ensayos de campo"
+}
